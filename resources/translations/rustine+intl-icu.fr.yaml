@@ -26,6 +26,7 @@ table:
   severity: "Sévérité"
   dependency: "Dépendance"
   strategy: "Stratégie"
+  minimum: "corrigé dès {version}"
 
 dependency:
   direct: "directe"
@@ -40,7 +41,7 @@ strategy:
   planned: "prévue"
 
 attention:
-  major_bump: "{cves} corrigées uniquement dans une nouvelle version majeure ({versions}) : non appliqué automatiquement."
+  major_bump: "{cves} corrigées uniquement dans une version incompatible ({versions}) : non appliqué automatiquement."
   no_fix: "{cves} : aucune version corrigée n’a été publiée."
   unparsable: "la version installée {version} n’est pas comparable : à vérifier à la main."
   unsupported_source: "déclaré avec une source que Rustine ne modifie pas : à mettre à jour à la main vers une version qui corrige {cves}."
@@ -51,6 +52,7 @@ attention:
 
 lock:
   summary: "{file} change pour {changed} paquets (corrigés ci-dessus : {fixed}). Les autres ont suivi, dans les limites des plages déclarées par leurs parents."
+  jumps: "Paquets passés à une autre ligne de versions (autre majeure, ou autre mineure en dessous de 1.0) dans le lockfile, dans les limites des plages déclarées par leurs parents :"
   show: "Afficher les paquets modifiés"
   before: "Avant"
   after: "Après"

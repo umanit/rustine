@@ -15,6 +15,7 @@ use Rustine\Plan\GroupPlan;
 use Rustine\Plan\PackageFix;
 use Rustine\Plan\PackageFixStatus;
 use Rustine\Trivy\Severity;
+use Rustine\Version\Version;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -142,7 +143,10 @@ final readonly class MergeRequestRenderer
         }
         $sections[] = $this->summary($rows, !$result instanceof ApplyResult);
         if ([] !== $rows) {
-            $sections[] = $this->heading('fixed') . "\n\n" . $this->table($rows);
+            $sections[] = $this->heading('fixed') . "\n\n" . $this->table(
+                $rows,
+                $result instanceof ApplyResult ? $result->lockChanges : [],
+            );
         }
         if ($result instanceof ApplyResult && [] !== $result->lockChanges) {
             $sections[] = $this->heading('lock') . "\n\n"
@@ -280,8 +284,9 @@ final readonly class MergeRequestRenderer
 
     /**
      * @param list<array{fix: PackageFix, strategy: ?AttemptKind, already: bool}> $rows
+     * @param list<LockChange>                                                    $changes
      */
-    private function table(array $rows): string
+    private function table(array $rows, array $changes): string
     {
         $lines = [
             sprintf(
@@ -305,10 +310,9 @@ final readonly class MergeRequestRenderer
                 ));
 
             $lines[] = sprintf(
-                '| `%s` | `%s` → `%s` | %s | %s | %s | %s |',
+                '| `%s` | %s | %s | %s | %s | %s |',
                 $fix->packageName,
-                $fix->installedVersion,
-                $fix->targetVersion ?? '?',
+                $this->versionChange($fix, $row['already'] ? [] : $changes),
                 $this->cves($fix, $fix->fixedIds),
                 $fix->severity->value,
                 $this->dependency($fix),
@@ -317,6 +321,110 @@ final readonly class MergeRequestRenderer
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * `installed → target`. A lockfile refresh installs the newest version its parents allow, not the smallest fixed
+     * one: when the lockfile went further than the target, the version it installed is shown, the target becoming the
+     * minimum.
+     *
+     * @param list<LockChange> $changes
+     */
+    private function versionChange(PackageFix $fix, array $changes): string
+    {
+        $target = $fix->targetVersion;
+        $actual = $this->lockedVersion($fix, $changes);
+
+        if (null === $actual || $actual === $target) {
+            return sprintf('`%s` → `%s`', $fix->installedVersion, $target ?? '?');
+        }
+
+        return sprintf(
+            '`%s` → `%s` (%s)',
+            $fix->installedVersion,
+            $actual,
+            $this->t('table.minimum', ['version' => '`' . ($target ?? '?') . '`']),
+        );
+    }
+
+    /**
+     * Highest version the lockfile now has for the package on the line of the target, null when it cannot be told.
+     *
+     * @param list<LockChange> $changes
+     */
+    private function lockedVersion(PackageFix $fix, array $changes): ?string
+    {
+        $target = null === $fix->targetVersion ? null : Version::tryParse($fix->targetVersion);
+
+        if (!$target instanceof Version) {
+            return null;
+        }
+
+        $best = null;
+
+        foreach ($changes as $change) {
+            if ($change->package !== $fix->packageName) {
+                continue;
+            }
+
+            foreach ($change->after as $raw) {
+                $version = Version::tryParse($raw);
+
+                if (
+                    $version instanceof Version
+                    && $version->isSameLineAs($target)
+                    && $version->compare($target) >= 0
+                    && (null === $best || $version->isGreaterThan($best))
+                ) {
+                    $best = $version;
+                }
+            }
+        }
+
+        return $best?->raw;
+    }
+
+    /**
+     * Packages that left their version line in the lockfile (another major, or another minor below 1.0): a version
+     * disappeared and the package now has one on a line it did not have. Adding a second instance is not one.
+     *
+     * @param non-empty-list<LockChange> $changes
+     *
+     * @return list<LockChange>
+     */
+    private function lineJumps(array $changes): array
+    {
+        $jumps = [];
+
+        foreach ($changes as $change) {
+            $before = array_values(array_filter(array_map(Version::tryParse(...), $change->before)));
+            $after = array_values(array_filter(array_map(Version::tryParse(...), $change->after)));
+
+            $left = array_filter(
+                $before,
+                static fn(Version $b): bool => [] === array_filter(
+                    $after,
+                    static fn(Version $a): bool => $a->isSameLineAs($b),
+                ),
+            );
+            $arrived = array_filter(
+                $after,
+                static fn(Version $a): bool => [] === array_filter(
+                    $before,
+                    static fn(Version $b): bool => $b->isSameLineAs($a),
+                ),
+            );
+
+            if ([] !== $left && [] !== $arrived) {
+                $jumps[] = new LockChange(
+                    $change->package,
+                    array_map(static fn(Version $v): string => $v->raw, array_values($left)),
+                    array_map(static fn(Version $v): string => $v->raw, array_values($arrived)),
+                );
+            }
+        }
+
+        return $jumps;
     }
 
     /**
@@ -457,12 +565,23 @@ final readonly class MergeRequestRenderer
             $lines[] = '| ' . $this->t('lock.more', ['count' => \count($changes) - self::MAX_LOCK_ROWS]) . ' | | |';
         }
 
+        $jumps = array_map(
+            fn(LockChange $jump): string => sprintf(
+                '- `%s`: %s → %s',
+                $jump->package,
+                $this->versions($jump->before),
+                $this->versions($jump->after),
+            ),
+            $this->lineJumps($changes),
+        );
+
         return sprintf(
-            "%s\n\n<details><summary>%s</summary>\n\n%s\n\n</details>",
+            "%s\n\n%s<details><summary>%s</summary>\n\n%s\n\n</details>",
             $this->t(
                 'lock.summary',
                 ['file' => '`' . $plan->ecosystem->lockFile() . '`', 'changed' => \count($changes), 'fixed' => $fixed],
             ),
+            [] === $jumps ? '' : $this->t('lock.jumps') . "\n\n" . implode("\n", $jumps) . "\n\n",
             $this->t('lock.show'),
             implode("\n", $lines),
         );

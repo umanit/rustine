@@ -26,6 +26,7 @@ table:
   severity: "Severity"
   dependency: "Dependency"
   strategy: "Strategy"
+  minimum: "fixed from {version}"
 
 dependency:
   direct: "direct"
@@ -40,7 +41,7 @@ strategy:
   planned: "planned"
 
 attention:
-  major_bump: "{cves} only fixed in a new major version ({versions}): not applied automatically."
+  major_bump: "{cves} only fixed in a version with breaking changes ({versions}): not applied automatically."
   no_fix: "{cves}: no fixed version has been published."
   unparsable: "the installed version {version} cannot be compared: check it by hand."
   unsupported_source: "declared with a source that Rustine does not change: update it by hand to a version that fixes {cves}."
@@ -51,6 +52,7 @@ attention:
 
 lock:
   summary: "{file} changes for {changed} packages, {fixed} of them fixed above. The others moved along with them, within the ranges their parents declare."
+  jumps: "Packages that moved to another version line (another major, or another minor below 1.0) in the lockfile, within the ranges declared by their parents:"
   show: "Show the changed packages"
   before: "Before"
   after: "After"

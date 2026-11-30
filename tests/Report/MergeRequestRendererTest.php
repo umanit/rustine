@@ -276,6 +276,115 @@ final class MergeRequestRendererTest extends TestCase
     }
 
     #[Test]
+    public function theTableShowsTheVersionTheLockfileInstalledAndKeepsTheTargetAsMinimum(): void
+    {
+        $refreshed = Fixtures::fix('colord', '2.9.3', '2.9.4');
+        $exact = Fixtures::fix('ws', '6.2.3', '6.2.4');
+        $result = new ApplyResult(
+            [
+                new FixOutcome($refreshed, FixOutcomeStatus::Applied, AttemptKind::LockfileRefresh),
+                new FixOutcome($exact, FixOutcomeStatus::Applied, AttemptKind::LockfileRefresh),
+            ],
+            null,
+            [
+                new LockChange('colord', ['2.9.3'], ['2.14.1']),
+                new LockChange('ws', ['6.2.3'], ['6.2.4']),
+            ],
+        );
+
+        $en = $this->renderer('en')->render(Fixtures::plan($refreshed, $exact), $result)->description;
+        $fr = $this->renderer('fr')->render(Fixtures::plan($refreshed, $exact), $result)->description;
+
+        $this->assertStringContainsString('`2.9.3` → `2.14.1` (fixed from `2.9.4`)', $en);
+        $this->assertStringContainsString('`6.2.3` → `6.2.4` |', $en);
+        $this->assertStringContainsString('`2.9.3` → `2.14.1` (corrigé dès `2.9.4`)', $fr);
+    }
+
+    #[Test]
+    public function thePlannedVersionIsShownWithoutLockfileChanges(): void
+    {
+        $fix = Fixtures::fix('colord', '2.9.3', '2.9.4');
+
+        $description = $this->renderer('en')->render(Fixtures::plan($fix))->description;
+
+        $this->assertStringContainsString('`2.9.3` → `2.9.4`', $description);
+        $this->assertStringNotContainsString('fixed from', $description);
+    }
+
+    #[Test]
+    public function packagesThatLeftTheirVersionLineInTheLockfileAreCalledOut(): void
+    {
+        $fix = Fixtures::fix('ws', '6.2.3', '6.2.4');
+        $result = new ApplyResult(
+            [new FixOutcome($fix, FixOutcomeStatus::Applied, AttemptKind::LockfileRefresh)],
+            null,
+            [
+                new LockChange('ws', ['6.2.3'], ['6.2.4']),
+                new LockChange('css-select', ['5.2.2'], ['6.0.0']),
+                new LockChange('tmp', ['0.2.5'], ['0.3.0']),
+                new LockChange('brace-expansion', ['1.1.12', '2.0.2'], ['1.1.22', '2.1.8', '5.1.2']),
+                new LockChange('minimatch', ['3.1.2', '10.1.1'], ['10.2.6']),
+                new LockChange('lodash', ['4.17.23'], []),
+            ],
+        );
+
+        $description = $this->renderer('en')->render(Fixtures::plan($fix), $result)->description;
+
+        $this->assertStringContainsString('another version line', $description);
+        $this->assertStringContainsString('- `css-select`: `5.2.2` → `6.0.0`', $description);
+        $this->assertStringContainsString('- `tmp`: `0.2.5` → `0.3.0`', $description);
+        $this->assertStringNotContainsString('- `ws`', $description);
+        $this->assertStringNotContainsString('- `brace-expansion`', $description);
+        $this->assertStringNotContainsString('- `minimatch`', $description);
+        $this->assertStringNotContainsString('- `lodash`', $description);
+    }
+
+    #[Test]
+    public function withoutAnyLineJumpTheLockfileSectionHasNoWarning(): void
+    {
+        $fix = Fixtures::fix('ws', '6.2.3', '6.2.4');
+        $result = new ApplyResult(
+            [new FixOutcome($fix, FixOutcomeStatus::Applied, AttemptKind::LockfileRefresh)],
+            null,
+            [new LockChange('ws', ['6.2.3'], ['6.2.4'])],
+        );
+
+        $description = $this->renderer('en')->render(Fixtures::plan($fix), $result)->description;
+
+        $this->assertStringNotContainsString('another version line', $description);
+    }
+
+    #[Test]
+    public function aFixOnlyAvailableInABreakingVersionIsReportedAsIncompatible(): void
+    {
+        $base = Fixtures::fix('axios', '0.21.4', '0.30.0', status: PackageFixStatus::MajorBumpRequired);
+        $fix = new PackageFix(
+            $base->ecosystem,
+            $base->packageName,
+            $base->installedVersion,
+            $base->status,
+            null,
+            $base->severity,
+            $base->group,
+            $base->dependencyKind,
+            [],
+            $base->vulnerabilities,
+            [],
+            ['CVE-X' => '0.30.0'],
+            [],
+        );
+        $result = new ApplyResult([new FixOutcome($fix, FixOutcomeStatus::Skipped)]);
+
+        $en = $this->renderer('en')->render(Fixtures::plan($fix), $result)->description;
+        $fr = $this->renderer('fr')->render(Fixtures::plan($fix), $result)->description;
+
+        $this->assertStringContainsString('only fixed in a version with breaking changes (`0.30.0`)', $en);
+        $this->assertStringContainsString('corrigées uniquement dans une version incompatible (`0.30.0`)', $fr);
+        $this->assertStringNotContainsString('major version', $en);
+        $this->assertStringNotContainsString('version majeure', $fr);
+    }
+
+    #[Test]
     public function checkFindingsThatWereAlreadyThereAreShownAsSuch(): void
     {
         $fix = Fixtures::fix();
