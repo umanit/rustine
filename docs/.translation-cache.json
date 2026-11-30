@@ -4,10 +4,10 @@
       "source_sha256": "a16b78b8ac278c46dcddffd903de7da07ffa3993c2bead191a154eec1dd626d2"
     },
     "how-it-works": {
-      "source_sha256": "26540aaa0cee6cc2e398bd80f7dc4cfdd9c982e480dec90b2ca21d3e4d856ebe"
+      "source_sha256": "387b5c370e96f1fa40a2b42d1950bef9053468939a2fa8067e3e6524cd9b9628"
     },
     "index": {
-      "source_sha256": "1d6748f5e912803a8882395d48bfffcf87d61e47400e4c1b98c0c64bda527271"
+      "source_sha256": "23d73503e73853fa45ec417c198ebbc0a51dd8463c89a801f3787af3f52baaa6"
     },
     "installation": {
       "source_sha256": "612222680c894a0e92a622a9ed4ca832edac3ddcb79729912992afcaca594a7d"
@@ -25,7 +25,7 @@
       "source_sha256": "48e1b26dd150646774eaeb045457400f4c1fa431c7e78539d3b6ff11ce24661b"
     },
     "usage": {
-      "source_sha256": "15ed1e682aaa177b7893f7bdd8d29f91d60b10ba67d8c8e0d4761c3bd13c0763"
+      "source_sha256": "1b22eb89c3628f6575532180a1a0ea04a602d88e4ddb23c5f8186ec044fd8383"
     }
   }
 }

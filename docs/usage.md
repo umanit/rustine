@@ -82,6 +82,7 @@ ecosystem: composer          # yarn or composer
 group: [others]              # critical-high or others
 max_open_merge_requests: 3
 closed_grace_days: 30
+force: false                 # true = never skip an unchanged scan (--force)
 include_dev: false
 verify: final                # each, final or none
 trivy_args: ['--ignorefile=.trivyignore']
@@ -111,6 +112,7 @@ environment of the job.
 | `--assignee`, `--reviewer`     | `RUSTINE_ASSIGNEE`, `RUSTINE_REVIEWER`                | Usernames, applied when a merge request is **created**                                                                                                                                                 |
 | `--notify`                     | `RUSTINE_NOTIFY`                                      | Usernames or groups (repeatable) mentioned (`@name`) in the description, to notify them, without assigning the merge request                                                                           |
 | `--max-open-merge-requests`    | `RUSTINE_MAX_OPEN_MERGE_REQUESTS`                     | Stops opening new merge requests above this number                                                                                                                                                     |
+| `--force`                      | `RUSTINE_FORCE`                                       | Replays every group even when its scan did not change since its merge request                                                                                                                          |
 | `--closed-grace-days`          | `RUSTINE_CLOSED_GRACE_DAYS`                           | Does not open again a merge request closed by hand for the same fixes less than this many days ago (default `30`, `0` = always open)                                                                   |
 | `--git-author-name/-email`     | `RUSTINE_GIT_AUTHOR_NAME`, `RUSTINE_GIT_AUTHOR_EMAIL` | Default: the token owner (commit email, else its GitLab private commit email `<id>-<user>@users.noreply.<host>`)                                                                                       |
 | `--remote`                     | `RUSTINE_REMOTE`                                      | Git remote (default `origin`)                                                                                                                                                                          |

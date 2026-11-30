@@ -47,6 +47,7 @@ Le nom de la branche est stable : une exécution est donc une réconciliation de
 | Situation                                              | Ce que fait Rustine                                                                  |
 |--------------------------------------------------------|--------------------------------------------------------------------------------------|
 | Pas de merge request, au moins une correction          | Pousse la branche, ouvre la merge request                                            |
+| Merge request ouverte, même scan que la sienne         | Rien du tout : ni apply, ni nouveau scan, ni écriture GitLab (voir plus bas)         |
 | Merge request ouverte, résultat identique              | Rien (les textes et labels sont rafraîchis s’ils sont périmés)                       |
 | Merge request ouverte, mêmes corrections, sans conflit | Rien, même si la branche par défaut a avancé (pas de force-push)                     |
 | Merge request ouverte, corrections différentes         | Pousse la branche en force, met à jour la description, laisse une note               |
@@ -68,6 +69,25 @@ corriger) ne comptent pas : elles portent sa note. Pour faire taire une CVE déf
 Quand la branche analysée (`--branch`) n’est pas la branche par défaut du projet (`$CI_DEFAULT_BRANCH`), son slug termine le nom de la branche Rustine (`security/rustine-yarn-feat-foo-bar`) : chaque branche analysée a ses propres branches et merge requests, qui la ciblent, et aucune n’écrase celles de la branche par défaut. Hors CI GitLab, où `CI_DEFAULT_BRANCH` n’est pas définie, les noms ne portent jamais de slug.
 
 `--branch` ne change pas de branche : le scan lit le checkout, il faut donc cloner ou checkout la branche à analyser avant de lancer `run`.
+
+### Ignorer un scan inchangé
+
+Appliquer les corrections et relancer un scan, c’est ce qui coûte. Avant cela, `run` calcule l’empreinte du plan du
+groupe (paquets, versions installées et cibles, CVE corrigées), avec la version de Rustine et les réglages qui
+façonnent le résultat ou les textes (`verify`, `trivy_args`, les commandes des outils, `locale`, `emoji`, `notify`,
+`labels`, `severity_label_format`). L’empreinte est écrite dans la description de la merge request
+(`<!-- rustine:v1 scan=… attention=… failed=… -->`). À l’exécution suivante, une merge request ouverte qui porte la même
+empreinte, dont la branche ne contient que des commits Rustine et qui n’a pas de conflit est laissée telle quelle : rien
+n’est rejoué (les labels qu’une personne a retirés sont remis, et le code de sortie 2 est conservé quand la merge
+request demandait une action manuelle).
+
+Elle est rejouée malgré tout quand une correction a échoué la fois précédente (ce peut être une erreur passagère),
+quand l’empreinte diffère, quand la branche a disparu ou n’est pas de Rustine, ou avec `--force` (`RUSTINE_FORCE=1`,
+`force: true`), à utiliser après une mise à jour de Composer, Yarn ou Node sur le runner, ou avec un build de
+développement de Rustine. Une merge request fermée à la main pour le même scan n’est pas rejouée non plus. Les merge
+requests ouvertes par une ancienne version de Rustine reçoivent leur empreinte à l’exécution suivante. Un
+`--trivy-arg` qui change à chaque job (un `--cache-dir` temporaire) rend chaque exécution différente : `-v` affiche
+l’empreinte des réglages.
 
 ## Stratégies de correction
 

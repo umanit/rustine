@@ -45,6 +45,7 @@ The branch name is stable, so a run is a reconciliation of what the branch shoul
 | Situation                                   | What Rustine does                                                     |
 |---------------------------------------------|-----------------------------------------------------------------------|
 | No merge request, at least one fix          | Pushes the branch, opens the merge request                            |
+| Open merge request, same scan as its own    | Nothing at all: no apply, no re-scan, no GitLab write (see below)     |
 | Open merge request, identical result        | Nothing (the texts and labels are refreshed if they are out of date)  |
 | Open merge request, same fixes, no conflict | Nothing, even if the default branch moved on (no force-push)          |
 | Open merge request, different fixes         | Force-pushes the branch, updates the description, leaves a note       |
@@ -69,6 +70,22 @@ than `--closed-grace-days` days old (30 by default, `0` to always open a new one
 open
 a new merge request. The merge requests that Rustine closes itself (nothing fixable anymore) do not count: they carry
 its note. To silence a CVE for good, put it in a `.trivyignore` file and pass `--trivy-arg=--ignorefile=.trivyignore`.
+
+### Skipping an unchanged scan
+
+Applying the fixes and re-scanning is what costs. Before doing it, `run` hashes the plan of the group (packages,
+installed and target versions, fixed CVEs) together with the version of Rustine and the settings that shape the result
+or the texts (`verify`, `trivy_args`, the tool commands, `locale`, `emoji`, `notify`, `labels`,
+`severity_label_format`). The hash is written in the description of the merge request
+(`<!-- rustine:v1 scan=… attention=… failed=… -->`). At the next run, an open merge request that carries the same hash,
+whose branch only has Rustine commits and that has no conflict is left alone: nothing is replayed (the labels a person
+removed are put back, and the exit code 2 is kept when the merge request needed a manual action).
+
+It is replayed anyway when a fix failed last time (it may be a transient error), when the hash differs, when the branch
+is gone or foreign, or with `--force` (`RUSTINE_FORCE=1`, `force: true`), which you will want after updating Composer,
+Yarn or Node on the runner, or with a development build of Rustine. A merge request closed by hand from the same scan
+is not replayed either. Merge requests opened by an older Rustine get their hash at the next run. A `--trivy-arg` that
+changes at each job (a temporary `--cache-dir`) makes every run different: `-v` prints the settings hash.
 
 ## Fix strategies
 

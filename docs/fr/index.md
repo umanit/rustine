@@ -6,7 +6,9 @@ remontée par [Trivy](https://trivy.dev). Pas de mises à jour de confort, pas d
 request parce qu’il est vulnérable, et seuls les paquets vulnérables sont ciblés (pas de montée de version majeure, pas
 de dépendance non concernée). La première tentative, un rafraîchissement du lockfile, résout la version la plus haute
 que permet chaque plage déclarée : d’autres dépendances peuvent donc bouger au passage, et la description de la merge
-request liste tous les paquets que le lockfile modifie.
+request liste tous les paquets que le lockfile modifie, indique la version réellement installée quand elle dépasse la
+plus petite version corrigée, et signale les paquets sortis de leur ligne de versions (autre majeure, ou autre mineure
+en dessous de `1.0`).
 
 > **Statut :** pré-version (`0.x`) : la CLI est complète et prête pour des projets pilotes ; attendez-vous à des ajustements.
 

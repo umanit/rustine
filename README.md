@@ -13,7 +13,9 @@
 [Trivy](https://trivy.dev). No comfort updates, no noise: a package gets a merge request because it is vulnerable, and
 only the vulnerable packages are targeted (no major bump, no dependency that is not affected). The first attempt, a
 refresh of the lockfile, resolves the highest version each declared range allows, so other dependencies may move along:
-the description of the merge request lists every package the lockfile changes.
+the description of the merge request lists every package the lockfile changes, shows the version it really installed
+when it went further than the smallest fixed one, and calls out the packages that left their version line (another
+major, or another minor below `1.0`).
 
 > **Status:** pre-release (`0.x`): the CLI is complete and ready for pilot projects; expect adjustments.
 

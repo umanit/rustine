@@ -85,6 +85,7 @@ ecosystem: composer          # yarn or composer
 group: [others]              # critical-high or others
 max_open_merge_requests: 3
 closed_grace_days: 30
+force: false                 # true = never skip an unchanged scan (--force)
 include_dev: false
 verify: final                # each, final or none
 trivy_args: ['--ignorefile=.trivyignore']
@@ -115,6 +116,7 @@ l’environnement du job.
 | `--notify`                   | `RUSTINE_NOTIFY` | Noms d’utilisateur ou de groupes (répétable) mentionnés (`@name`) dans la description pour les notifier, sans assigner la merge request                                                                       |
 | `--max-open-merge-requests`  | `RUSTINE_MAX_OPEN_MERGE_REQUESTS` | Cesse d’ouvrir de nouvelles merge requests au-delà de ce nombre                                                                                                                                                |
 | `--closed-grace-days`        | `RUSTINE_CLOSED_GRACE_DAYS` | Ne rouvre pas une merge request fermée à la main pour les mêmes corrections depuis moins de ce nombre de jours (défaut `30`, `0` = toujours en ouvrir une)                                                     |
+| `--force`                    | `RUSTINE_FORCE` | Rejoue chaque groupe même quand son scan n’a pas changé depuis sa merge request                                                                                                                                |
 | `--git-author-name/-email`   | `RUSTINE_GIT_AUTHOR_NAME`, `RUSTINE_GIT_AUTHOR_EMAIL` | Défaut : le propriétaire du token (email de commit, sinon son email privé GitLab `<id>-<user>@users.noreply.<host>`)                                                                                           |
 | `--remote`                   | `RUSTINE_REMOTE` | Remote git (défaut `origin`)                                                                                                                                                                                   |
 | `--report-file`              |                                          | Rapport Markdown : statut et description de chaque groupe                                                                                                                                                      |
