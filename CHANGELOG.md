@@ -7,12 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
 ### Added
 
 - `run` no longer replays a group whose scan did not change since its open merge request: the plan and the settings
   that matter are hashed into the description, and a matching merge request is left alone (no apply, no re-scan, no
   GitLab write). Fixes that failed are retried, and `--force` (`RUSTINE_FORCE`, `force: true`) replays everything.
 - A merge request closed by hand from the same scan is recognized before anything is applied.
+- The lockfile section of the merge request description lists the packages that left their version line (another
+  major, or another minor below 1.0) while following their parents' ranges, e.g. `css-select` 5 → 6.
+
+### Changed
+
+- The table of fixes shows the version the lockfile really installed when its refresh went further than the smallest
+  fixed version, the latter becoming "fixed from x" (`2.9.3` → `2.14.1` (fixed from `2.9.4`)).
+- A fix only available in a breaking version is reported as "a version with breaking changes" instead of "a new major
+  version": `0.21` → `0.30` keeps major `0` but is breaking under semver for `0.x`.
 
 ## [0.7.0] - 2026-11-27
 
@@ -246,7 +257,8 @@ First release.
 - Merge request titles, descriptions, notes and commit messages in English and French (`--locale` or `RUSTINE_LOCALE`).
 - A single executable PHAR, built and published with its SHA-256 by the GitHub release workflow.
 
-[Unreleased]: https://github.com/umanit/rustine/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/umanit/rustine/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/umanit/rustine/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/umanit/rustine/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/umanit/rustine/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/umanit/rustine/compare/v0.5.0...v0.6.0
