@@ -18,6 +18,9 @@ enum PlanAction: string
     /** Nothing to do: the merge request already matches. */
     case Unchanged = 'unchanged';
 
+    /** The scan is the one the open merge request was made from: nothing was replayed. */
+    case SkippedUnchanged = 'skipped-unchanged';
+
     /** Nothing is fixable anymore: the open merge request was closed. */
     case Closed = 'closed';
 

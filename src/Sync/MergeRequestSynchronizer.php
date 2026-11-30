@@ -38,6 +38,9 @@ use Rustine\Trivy\TrivyReport;
  *  - an open merge request and a different tree → force-push, refresh the texts, leave a note;
  *  - an open merge request and no fix anymore → close it with a note;
  *  - no open merge request, but one closed by hand recently for the same fingerprint → nothing (the "no thanks" holds).
+ *
+ * Before anything is applied, the scan of the group (and the settings that matter) is hashed: an open merge request,
+ * or one closed by hand, written from the very same input is left alone without replaying anything.
  * The limit of open merge requests only prevents opening new ones.
  */
 final readonly class MergeRequestSynchronizer
@@ -80,6 +83,13 @@ final readonly class MergeRequestSynchronizer
             return $this->nothingToFix($plan, $existing, $this->withoutFixes($plan));
         }
 
+        $scan = ScanFingerprint::of($plan, $this->settings->configDigest);
+        $closed = $existing instanceof MergeRequest ? null : $this->recentlyClosed($branch);
+
+        if ($closed instanceof MergeRequest && $this->closedForThisScan($closed, $scan)) {
+            return $this->skippedClosed($branch, $this->renderer->render($plan, null, null, $scan));
+        }
+
         if (!$existing instanceof MergeRequest && $this->limitReached()) {
             return new PlanOutcome($branch, PlanAction::SkippedLimit, $this->renderer->render($plan), null, [
                 sprintf(
@@ -110,12 +120,19 @@ final readonly class MergeRequestSynchronizer
             );
         }
 
+        if ($existing instanceof MergeRequest) {
+            $skipped = $this->skipUnchanged($plan, $existing, $remote, $scan);
+            if ($skipped instanceof PlanOutcome) {
+                return $skipped;
+            }
+        }
+
         $this->progress->step('Starting from the default branch');
         $this->git->start($branch);
 
         try {
             $applied = $this->applier->apply($plan, $report);
-            $content = $this->renderer->render($plan, $applied->result, $applied->tools);
+            $content = $this->renderer->render($plan, $applied->result, $applied->tools, $scan);
 
             if (null !== $applied->result->finalCheckError) {
                 return new PlanOutcome($branch, PlanAction::Failed, $content, $existing?->webUrl, [
@@ -126,14 +143,9 @@ final readonly class MergeRequestSynchronizer
             if (
                 !$existing instanceof MergeRequest
                 && $applied->result->hasChanges()
-                && $this->dismissedByHand($branch, $content)
+                && $this->dismissedByHand($closed, $content)
             ) {
-                return new PlanOutcome($branch, PlanAction::SkippedClosed, $content, null, [
-                    sprintf(
-                        'A merge request for these very fixes was closed less than %d days ago: not opened again.',
-                        $this->settings->closedGraceDays,
-                    ),
-                ]);
+                return $this->skippedClosed($branch, $content);
             }
 
             if ($applied->result->hasChanges()) {
@@ -169,23 +181,103 @@ final readonly class MergeRequestSynchronizer
     }
 
     /**
-     * "No thanks" must stick: a merge request closed by a person, for the same fixes, is not opened again each morning.
-     * The ones Rustine closed itself (nothing fixable anymore) carry its note and do not count.
+     * The merge request closed recently (null when the grace period is off): "no thanks" must stick.
      */
-    private function dismissedByHand(string $branch, MergeRequestContent $content): bool
+    private function recentlyClosed(string $branch): ?MergeRequest
     {
         if ($this->settings->closedGraceDays <= 0) {
-            return false;
+            return null;
         }
 
-        $closed = $this->gitlab->findClosedMergeRequest(
+        return $this->gitlab->findClosedMergeRequest(
             $branch,
             new \DateTimeImmutable(sprintf('-%d days', $this->settings->closedGraceDays)),
         );
+    }
 
+    /**
+     * Closed by a person (the ones Rustine closed itself, nothing fixable anymore, carry its note and do not count).
+     */
+    private function closedByHand(MergeRequest $closed): bool
+    {
+        return !$this->alreadyNoted($closed, NoteRenderer::CLOSED_MARKER);
+    }
+
+    /**
+     * Closed by hand from the very same scan: no need to apply anything to know it would be proposed again.
+     */
+    private function closedForThisScan(MergeRequest $closed, string $scan): bool
+    {
+        return !$this->settings->force
+            && (MergeRequestRenderer::scanMarkerOf($closed->description)['scan'] ?? null) === $scan
+            && $this->closedByHand($closed);
+    }
+
+    /**
+     * A merge request closed by a person, for the same fixes, is not opened again each morning.
+     */
+    private function dismissedByHand(?MergeRequest $closed, MergeRequestContent $content): bool
+    {
         return $closed instanceof MergeRequest
             && $content->fingerprint === MergeRequestRenderer::fingerprintOf($closed->description)
-            && !$this->alreadyNoted($closed, NoteRenderer::CLOSED_MARKER);
+            && $this->closedByHand($closed);
+    }
+
+    private function skippedClosed(string $branch, MergeRequestContent $content): PlanOutcome
+    {
+        return new PlanOutcome($branch, PlanAction::SkippedClosed, $content, null, [
+            sprintf(
+                'A merge request for these very fixes was closed less than %d days ago: not opened again.',
+                $this->settings->closedGraceDays,
+            ),
+        ]);
+    }
+
+    /**
+     * The open merge request was written from this very scan, its branch is Rustine's and still merges: nothing to
+     * replay. Only the labels a person removed are put back. Null when the work has to be done.
+     */
+    private function skipUnchanged(
+        GroupPlan $plan,
+        MergeRequest $existing,
+        RemoteBranch $remote,
+        string $scan,
+    ): ?PlanOutcome {
+        $marker = MergeRequestRenderer::scanMarkerOf($existing->description);
+
+        if (
+            $this->settings->force
+            || null === $marker
+            || $marker['scan'] !== $scan
+            || $marker['failed'] > 0
+            || RemoteBranchState::Rustine !== $remote->state
+            || null === $remote->sha
+            || $existing->hasConflicts
+            || $existing->isMergeStatusPending()
+        ) {
+            return null;
+        }
+
+        $content = $this->renderer->render($plan, null, null, $scan)
+            ->withDescription($existing->description)
+            ->withAttentionItems($marker['attention'], $marker['failed']);
+
+        $add = array_values(array_diff($this->settings->labels, $existing->labels));
+        $severity = $content->severity;
+        if (
+            $severity instanceof Severity
+            && [] === array_intersect($this->settings->allSeverityLabels(), $existing->labels)
+        ) {
+            $add[] = $this->settings->severityLabel($severity);
+        }
+
+        if ([] === $add) {
+            return new PlanOutcome($plan->branchName(), PlanAction::SkippedUnchanged, $content, $existing->webUrl);
+        }
+
+        $this->gitlab->updateMergeRequest($existing->iid, $existing->title, $existing->description, $add);
+
+        return new PlanOutcome($plan->branchName(), PlanAction::Refreshed, $content, $existing->webUrl);
     }
 
     private function syncMergeRequest(
@@ -234,10 +326,20 @@ final readonly class MergeRequestSynchronizer
             return new PlanOutcome($branch, PlanAction::Updated, $content, $existing->webUrl);
         }
 
-        // A kept branch was not rebuilt: its description keeps describing it (the lockfile changes in particular).
+        // A kept branch was not rebuilt: its description keeps describing it (the lockfile changes in particular),
+        // except for the line that tells which scan it is up to date with.
         if (PushResult::Kept === $push) {
-            $stale = trim($existing->title) !== trim($content->title) || [] !== $add || [] !== $remove;
-            $content = $content->withDescription($existing->description);
+            $description = null === $content->scan ? $existing->description : MergeRequestRenderer::withScanMarker(
+                $existing->description,
+                $content->scan,
+                $content->attentionItems,
+                $content->failedItems,
+            );
+            $stale = trim($existing->title) !== trim($content->title)
+                || trim($existing->description) !== trim($description)
+                || [] !== $add
+                || [] !== $remove;
+            $content = $content->withDescription($description);
         }
 
         if ($stale) {

@@ -26,6 +26,7 @@ use Rustine\Sync\NoteRenderer;
 use Rustine\Sync\PlanAction;
 use Rustine\Sync\PlanOutcome;
 use Rustine\Sync\RunSummary;
+use Rustine\Sync\ScanFingerprint;
 use Rustine\Sync\SyncSettings;
 use Rustine\Trivy\Ecosystem;
 use Rustine\Trivy\InvalidTrivyReportException;
@@ -94,6 +95,11 @@ final readonly class RunCommand
             . ' $RUSTINE_INCLUDE_DEV, then no',
         )]
         bool $includeDev = false,
+        #[Option(
+            description: 'Replay every group even when its scan did not change since its merge request (default:'
+            . ' $RUSTINE_FORCE, then no)',
+        )]
+        bool $force = false,
         #[Option(
             description: 'When Trivy confirms the fixes: each (after every attempt, slow), final (once at the end) or'
             . ' none (the lockfile alone decides); default: $RUSTINE_VERIFY, then final',
@@ -347,7 +353,23 @@ final readonly class RunCommand
             $plans = array_map(static fn(GroupPlan $plan): GroupPlan => $plan->forBase($config->defaultBranch), $plans);
         }
 
+        $configDigest = ScanFingerprint::digest(Application::VERSION, [
+            'verify'                => $verifyMode->value,
+            'trivy_args'            => $trivyArg,
+            'composer_bin'          => $tools->composer,
+            'yarn_bin'              => $tools->yarn,
+            'node_bin'              => $tools->node,
+            'locale'                => $locale,
+            'emoji'                 => $emoji,
+            'notify'                => $mentions,
+            'labels'                => [] === $label ? ['security'] : $label,
+            'severity_label_format' => $severityLabelFormat,
+        ]);
+
         $progress = $io->isVerbose() ? new ConsoleProgress($io) : new NullProgress();
+        if ($io->isVerbose()) {
+            $io->writeln('Scan fingerprint context: ' . $configDigest);
+        }
         $runner = new ProcessCommandRunner();
         $synchronizer = new MergeRequestSynchronizer(
             $client,
@@ -378,6 +400,8 @@ final readonly class RunCommand
                 $reviewer,
                 $maxOpenMergeRequests,
                 $closedGraceDays,
+                $configDigest,
+                Environment::flag($force, 'RUSTINE_FORCE', $file->bool('force')),
             ),
             $progress,
         );

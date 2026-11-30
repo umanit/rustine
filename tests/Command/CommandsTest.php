@@ -741,7 +741,7 @@ final class CommandsTest extends TestCase
                 str_ends_with($url, '/user') => new MockResponse(
                     '{"id":7,"username":"rustine-bot","name":"Rustine Bot","commit_email":null}',
                 ),
-                'GET' === $method && str_ends_with($url, 'source_branch=security/rustine-yarn') => new MockResponse(
+                'GET' === $method && str_contains($url, 'source_branch=security/rustine-yarn') => new MockResponse(
                     '[{"iid":5,"title":"t","description":"d","web_url":"https://gitlab.example.com/mr/5",'
                     . '"source_branch":"security/rustine-yarn","labels":[]}]',
                 ),

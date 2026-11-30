@@ -19,6 +19,8 @@ final readonly class MergeRequestContent
      * @param Severity|null $severity       highest severity among the fixed packages (null if nothing is fixed)
      * @param int           $fixedPackages  number of packages in the table of fixes
      * @param int           $attentionItems number of items needing a manual action
+     * @param int           $failedItems    number of fixes that failed (retried at the next run)
+     * @param string|null   $scan           {@see \Rustine\Sync\ScanFingerprint} written in the description
      */
     public function __construct(
         public string $title,
@@ -28,6 +30,8 @@ final readonly class MergeRequestContent
         public ?Severity $severity,
         public int $fixedPackages,
         public int $attentionItems,
+        public int $failedItems = 0,
+        public ?string $scan = null,
     ) {
     }
 
@@ -41,6 +45,23 @@ final readonly class MergeRequestContent
             $this->severity,
             $this->fixedPackages,
             $this->attentionItems,
+            $this->failedItems,
+            $this->scan,
+        );
+    }
+
+    public function withAttentionItems(int $attentionItems, int $failedItems): self
+    {
+        return new self(
+            $this->title,
+            $this->description,
+            $this->commitMessage,
+            $this->fingerprint,
+            $this->severity,
+            $this->fixedPackages,
+            $attentionItems,
+            $failedItems,
+            $this->scan,
         );
     }
 }

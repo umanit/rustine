@@ -62,7 +62,8 @@ final class HttpGitLabClientTest extends TestCase
         $this->assertSame(['security'], $mr->labels);
         $this->assertTrue($mr->hasConflicts);
         $this->assertStringContainsString(
-            '/projects/42/merge_requests?state=opened&source_branch=security/rustine-yarn-others',
+            '/projects/42/merge_requests?state=opened&source_branch=security/rustine-yarn-others'
+            . '&with_merge_status_recheck=true',
             urldecode($this->requests[0]['url']),
         );
     }

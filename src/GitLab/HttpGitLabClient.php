@@ -58,7 +58,9 @@ final readonly class HttpGitLabClient implements GitLabClient
         $items = $this->request(
             'GET',
             $this->projectPath . '/merge_requests',
-            ['query' => ['state' => 'opened', 'source_branch' => $sourceBranch]],
+            // Without the recheck, the list keeps saying "unchecked, no conflict" for as long as nobody opens the
+            // merge request.
+            ['query' => ['state' => 'opened', 'source_branch' => $sourceBranch, 'with_merge_status_recheck' => 'true']],
         );
 
         foreach ($items as $item) {
@@ -284,6 +286,9 @@ final readonly class HttpGitLabClient implements GitLabClient
             $this->string($data, 'source_branch'),
             $labels,
             true === ($data['has_conflicts'] ?? null),
+            \is_string($data['detailed_merge_status'] ?? null)
+                ? $data['detailed_merge_status']
+                : (\is_string($data['merge_status'] ?? null) ? $data['merge_status'] : null),
         );
     }
 

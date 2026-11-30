@@ -22,6 +22,7 @@ use Rustine\Sync\MergeRequestSynchronizer;
 use Rustine\Sync\NoteRenderer;
 use Rustine\Sync\PlanAction;
 use Rustine\Sync\PlanOutcome;
+use Rustine\Sync\RunSummary;
 use Rustine\Sync\SyncSettings;
 use Rustine\Tests\Apply\Support\Fixtures;
 use Rustine\Tests\Git\Support\GitSandbox;
@@ -117,7 +118,7 @@ final class MergeRequestSynchronizerTest extends TestCase
         $pushed = $this->sandbox->remoteSha(self::BRANCH);
         $this->gitlab->writes = [];
 
-        $outcome = $this->sync();
+        $outcome = $this->sync(settings: $this->forced());
 
         $this->assertSame(PlanAction::Unchanged, $outcome->action);
         $this->assertSame([], $this->gitlab->writes);
@@ -146,7 +147,7 @@ final class MergeRequestSynchronizerTest extends TestCase
         $this->defaultBranchMovesOn();
         $this->gitlab->writes = [];
 
-        $outcome = $this->sync();
+        $outcome = $this->sync(settings: $this->forced());
 
         $this->assertSame(PlanAction::Unchanged, $outcome->action);
         $this->assertSame([], $this->gitlab->writes, 'no note, no update');
@@ -169,7 +170,7 @@ final class MergeRequestSynchronizerTest extends TestCase
         $this->applier->lockChanges = [new LockChange('left-pad', ['1.2.0'], ['1.3.0'])];
         $this->gitlab->writes = [];
 
-        $outcome = $this->sync();
+        $outcome = $this->sync(settings: $this->forced());
 
         $this->assertSame(PlanAction::Unchanged, $outcome->action);
         $this->assertSame([], $this->gitlab->writes);
@@ -249,7 +250,7 @@ final class MergeRequestSynchronizerTest extends TestCase
         $this->sync();
         $this->applier->succeed = false;
 
-        $outcome = $this->sync();
+        $outcome = $this->sync(settings: $this->forced());
 
         $this->assertSame(PlanAction::Closed, $outcome->action);
         $this->assertSame([], $this->gitlab->open);
@@ -371,7 +372,7 @@ final class MergeRequestSynchronizerTest extends TestCase
         // Once the branch has its merge request, the limit no longer applies to it.
         $this->sync();
         $updated = $this->sync($settings);
-        $this->assertContains($updated->action, [PlanAction::Created, PlanAction::Unchanged]);
+        $this->assertContains($updated->action, [PlanAction::Created, PlanAction::SkippedUnchanged]);
     }
 
     #[Test]
@@ -464,6 +465,205 @@ final class MergeRequestSynchronizerTest extends TestCase
             $this->gitlab->lastCreated?->title,
         );
         $this->assertSame(PlanAction::Created, $outcome->action);
+    }
+
+    #[Test]
+    public function anOpenMergeRequestFromTheSameScanIsLeftAloneWithoutReplayingAnything(): void
+    {
+        $this->sync();
+        $pushed = $this->sandbox->remoteSha(self::BRANCH);
+        $this->gitlab->writes = [];
+        $this->applier->calls = 0;
+        $steps = new class implements Progress {
+            /** @var list<string> */
+            public array $steps = [];
+
+            public function step(string $message): void
+            {
+                $this->steps[] = $message;
+            }
+        };
+
+        $outcome = $this->sync(progress: $steps);
+
+        $this->assertSame(PlanAction::SkippedUnchanged, $outcome->action);
+        $this->assertSame(0, $this->applier->calls);
+        $this->assertSame([], $this->gitlab->writes);
+        $this->assertNotContains('Starting from the default branch', $steps->steps);
+        $this->assertSame($pushed, $this->sandbox->remoteSha(self::BRANCH));
+        $this->assertSame($this->gitlab->open[1]->description, $outcome->content?->description);
+        $this->assertFalse($outcome->needsManualAction());
+    }
+
+    #[Test]
+    public function theAttentionItemsOfTheMergeRequestStillTriggerTheManualActionExitCode(): void
+    {
+        $this->sync();
+        $this->gitlab->amend(1, $this->withMarker($this->gitlab->open[1]->description, 2, 0));
+
+        $outcome = $this->sync();
+
+        $this->assertSame(PlanAction::SkippedUnchanged, $outcome->action);
+        $this->assertTrue($outcome->needsManualAction());
+        $this->assertSame(RunSummary::EXIT_MANUAL_ACTION, new RunSummary([$outcome])->exitCode());
+    }
+
+    #[Test]
+    public function aFailedFixIsRetriedAtTheNextRun(): void
+    {
+        $this->applier->succeed = false;
+        $this->gitlab->addExisting(self::BRANCH);
+        $this->sync(settings: $this->forced());
+        $this->assertSame([], $this->gitlab->open, 'every fix failed: the merge request is closed');
+
+        $this->applier->succeed = true;
+        $this->sync();
+        $this->applier->calls = 0;
+        $this->gitlab->amend(2, $this->withMarker($this->gitlab->descriptionOf(2), 1, 1));
+
+        $outcome = $this->sync();
+
+        $this->assertSame(1, $this->applier->calls);
+        $this->assertNotSame(PlanAction::SkippedUnchanged, $outcome->action);
+    }
+
+    #[Test]
+    public function aDifferentScanIsReplayed(): void
+    {
+        $this->sync();
+        $this->applier->calls = 0;
+
+        $outcome = $this->sync(settings: new SyncSettings('main', configDigest: 'another'));
+
+        $this->assertSame(1, $this->applier->calls);
+        $this->assertNotSame(PlanAction::SkippedUnchanged, $outcome->action);
+    }
+
+    #[Test]
+    public function aMergeRequestInConflictOrBeingCheckedIsNotSkipped(): void
+    {
+        foreach ([[true, null], [false, 'checking']] as [$conflicts, $status]) {
+            $this->setUp();
+            $this->sync();
+            $this->gitlab->amend(1, hasConflicts: $conflicts, mergeStatus: $status);
+            $this->applier->calls = 0;
+
+            $outcome = $this->sync();
+
+            $this->assertSame(1, $this->applier->calls);
+            $this->assertNotSame(PlanAction::SkippedUnchanged, $outcome->action);
+            $this->tearDown();
+        }
+    }
+
+    #[Test]
+    public function aMissingBranchOrAForeignOneIsNotSkipped(): void
+    {
+        $this->sync();
+        $this->sandbox->exec(['git', 'push', '--quiet', 'origin', '--delete', self::BRANCH]);
+        $this->applier->calls = 0;
+
+        $outcome = $this->sync();
+
+        $this->assertSame(1, $this->applier->calls, 'the branch is gone: rebuilt');
+        $this->assertNotSame(PlanAction::SkippedUnchanged, $outcome->action);
+    }
+
+    #[Test]
+    public function aMergeRequestWithoutScanLineIsRefreshedOnceWithoutANote(): void
+    {
+        $this->sync();
+        $description = $this->gitlab->open[1]->description;
+        $legacy = (string) preg_replace('/<!-- rustine:v1 scan=[^>]*-->\n/', '', $description);
+        $this->assertNotSame($description, $legacy);
+        $this->gitlab->amend(1, $legacy);
+        $this->gitlab->writes = [];
+
+        $outcome = $this->sync();
+
+        $this->assertSame(PlanAction::Refreshed, $outcome->action);
+        $this->assertSame(['update 1'], $this->gitlab->writes);
+        $this->assertNotNull(MergeRequestRenderer::scanMarkerOf($this->gitlab->open[1]->description));
+
+        $this->gitlab->writes = [];
+        $this->assertSame(PlanAction::SkippedUnchanged, $this->sync()->action);
+        $this->assertSame([], $this->gitlab->writes);
+    }
+
+    #[Test]
+    public function aNewScanWithTheSameResultUpdatesTheScanLineOfAKeptBranch(): void
+    {
+        $this->sync();
+
+        $outcome = $this->sync(settings: new SyncSettings('main', configDigest: 'another'));
+
+        $this->assertSame(PlanAction::Refreshed, $outcome->action);
+        $this->assertSame([], $this->gitlab->notes);
+
+        $this->assertSame(PlanAction::SkippedUnchanged, $this->sync(settings: new SyncSettings(
+            'main',
+            configDigest: 'another',
+        ))->action);
+    }
+
+    #[Test]
+    public function aLabelRemovedByHandIsPutBackWithoutReplaying(): void
+    {
+        $this->sync();
+        $this->gitlab->amend(1, labels: []);
+        $this->applier->calls = 0;
+        $this->gitlab->writes = [];
+
+        $outcome = $this->sync();
+
+        $this->assertSame(PlanAction::Refreshed, $outcome->action);
+        $this->assertSame(0, $this->applier->calls);
+        $this->assertSame(['update 1'], $this->gitlab->writes);
+        $this->assertSame(['security', 'severity::medium'], $this->gitlab->open[1]->labels);
+    }
+
+    #[Test]
+    public function aMergeRequestClosedByHandFromTheSameScanIsNotReplayed(): void
+    {
+        $this->sync();
+        $this->gitlab->closeByHand(1);
+        $this->applier->calls = 0;
+
+        $outcome = $this->sync();
+
+        $this->assertSame(PlanAction::SkippedClosed, $outcome->action);
+        $this->assertSame(0, $this->applier->calls);
+    }
+
+    #[Test]
+    public function forceReplaysEverything(): void
+    {
+        $this->sync();
+        $this->applier->calls = 0;
+
+        $this->sync(settings: $this->forced());
+
+        $this->assertSame(1, $this->applier->calls);
+
+        $this->gitlab->closeByHand(1);
+        $this->applier->calls = 0;
+
+        $outcome = $this->sync(settings: $this->forced());
+
+        $this->assertSame(1, $this->applier->calls, 'a merge request closed by hand is replayed too');
+        $this->assertSame(PlanAction::SkippedClosed, $outcome->action, 'the same fixes are still refused');
+    }
+
+    private function withMarker(string $description, int $attention, int $failed): string
+    {
+        $scan = MergeRequestRenderer::scanMarkerOf($description)['scan'] ?? '';
+
+        return MergeRequestRenderer::withScanMarker($description, $scan, $attention, $failed);
+    }
+
+    private function forced(): SyncSettings
+    {
+        return new SyncSettings('main', force: true);
     }
 
     private function defaultBranchMovesOn(): void

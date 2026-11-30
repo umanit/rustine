@@ -17,6 +17,15 @@ final readonly class MergeRequest
         public string $sourceBranch,
         public array $labels,
         public bool $hasConflicts = false,
+        public ?string $mergeStatus = null,
     ) {
+    }
+
+    /**
+     * GitLab computes conflicts asynchronously: while it does, `hasConflicts` cannot be trusted.
+     */
+    public function isMergeStatusPending(): bool
+    {
+        return \in_array($this->mergeStatus, ['checking', 'unchecked', 'preparing'], true);
     }
 }

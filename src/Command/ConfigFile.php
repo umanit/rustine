@@ -43,6 +43,7 @@ final readonly class ConfigFile
         'max_open_merge_requests' => self::INT,
         'closed_grace_days'       => self::INT,
         'include_dev'             => self::BOOL,
+        'force'                   => self::BOOL,
         'verify'                  => self::STRING,
         'trivy_args'              => self::LIST,
         'git_author_name'         => self::STRING,

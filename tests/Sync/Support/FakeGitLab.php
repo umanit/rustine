@@ -154,6 +154,36 @@ final class FakeGitLab implements GitLabClient
         );
     }
 
+    /**
+     * Changes what a person (or GitLab) did to an open merge request.
+     *
+     * @param list<string>|null $labels
+     */
+    public function amend(
+        int $iid,
+        ?string $description = null,
+        ?array $labels = null,
+        ?bool $hasConflicts = null,
+        ?string $mergeStatus = null,
+    ): void {
+        $mr = $this->open[$iid];
+        $this->open[$iid] = new MergeRequest(
+            $iid,
+            $mr->title,
+            $description ?? $mr->description,
+            $mr->webUrl,
+            $mr->sourceBranch,
+            $labels ?? $mr->labels,
+            $hasConflicts ?? $mr->hasConflicts,
+            $mergeStatus ?? $mr->mergeStatus,
+        );
+    }
+
+    public function descriptionOf(int $iid): string
+    {
+        return $this->open[$iid]->description;
+    }
+
     public function closeByHand(int $iid): void
     {
         $this->closed[$iid] = $this->open[$iid];

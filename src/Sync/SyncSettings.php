@@ -21,6 +21,9 @@ final readonly class SyncSettings
      * @param int|null     $maxOpenMergeRequests only prevents opening new merge requests; null = no limit
      * @param int          $closedGraceDays      a merge request closed by hand this recently, for the very same fixes,
      *                                           is not opened again; 0 = always open a new one
+     * @param string       $configDigest         {@see ScanFingerprint::digest()}: part of the hash that lets an
+     *                                           unchanged scan skip the work
+     * @param bool         $force                replay every group even when its scan did not change
      */
     public function __construct(
         public string $defaultBranch,
@@ -30,12 +33,22 @@ final readonly class SyncSettings
         public array $reviewers = [],
         public ?int $maxOpenMergeRequests = null,
         public int $closedGraceDays = 30,
+        public string $configDigest = '',
+        public bool $force = false,
     ) {
     }
 
     public function severityLabel(Severity $severity): string
     {
         return str_replace('{severity}', strtolower($severity->value), $this->severityLabelFormat);
+    }
+
+    /**
+     * @return list<string> the label of every severity
+     */
+    public function allSeverityLabels(): array
+    {
+        return array_map($this->severityLabel(...), Severity::cases());
     }
 
     /**

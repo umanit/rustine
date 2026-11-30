@@ -68,10 +68,57 @@ final readonly class MergeRequestRenderer
         ) ? $m[1] : null;
     }
 
+    /**
+     * What a previous run wrote about its input: the hash of its scan, and how many items needed attention (of which
+     * failed fixes). Null when the description has none, or an older one.
+     *
+     * @return array{scan: string, attention: int, failed: int}|null
+     */
+    public static function scanMarkerOf(string $description): ?array
+    {
+        if (
+            1 !== preg_match(
+                '/<!-- ' . preg_quote(self::MARKER, '/') . ' scan=([0-9a-f]+) attention=(\d+) failed=(\d+) -->/',
+                $description,
+                $m,
+            )
+        ) {
+            return null;
+        }
+
+        return ['scan' => $m[1], 'attention' => (int) $m[2], 'failed' => (int) $m[3]];
+    }
+
+    /**
+     * The description with its scan line replaced, or added just before the fingerprint line. Left as it is when it is
+     * not one of Rustine's.
+     */
+    public static function withScanMarker(string $description, string $scan, int $attention, int $failed): string
+    {
+        $line = sprintf('<!-- %s scan=%s attention=%d failed=%d -->', self::MARKER, $scan, $attention, $failed);
+        $existing = '/<!-- ' . preg_quote(self::MARKER, '/') . ' scan=[^>]*-->/';
+
+        if (1 === preg_match($existing, $description)) {
+            return (string) preg_replace_callback($existing, static fn(): string => $line, $description, 1);
+        }
+
+        $fingerprint = '/<!-- ' . preg_quote(self::MARKER, '/') . ' fingerprint=/';
+
+        return 1 === preg_match($fingerprint, $description)
+            ? (string) preg_replace_callback(
+                $fingerprint,
+                static fn(array $m): string => $line . "\n" . $m[0],
+                $description,
+                1,
+            )
+            : $description;
+    }
+
     public function render(
         GroupPlan $plan,
         ?ApplyResult $result = null,
         ?ToolVersions $tools = null,
+        ?string $scan = null,
     ): MergeRequestContent {
         $outcomes = $this->outcomesByFix($plan, $result);
         $rows = $this->rows($plan, $result, $outcomes);
@@ -124,9 +171,20 @@ final readonly class MergeRequestRenderer
                 ['users' => implode(' ', array_map(static fn(string $user): string => '@' . $user, $this->notify))],
             );
         }
+        $failed = \count(array_filter(
+            $outcomes,
+            static fn(FixOutcome $outcome): bool => FixOutcomeStatus::Failed === $outcome->status,
+        ));
         $sections[] = sprintf(
-            "---\n%s\n<!-- %s fingerprint=%s -->",
+            "---\n%s\n%s<!-- %s fingerprint=%s -->",
             $this->t('footer', ['version' => $this->version]),
+            null === $scan ? '' : sprintf(
+                "<!-- %s scan=%s attention=%d failed=%d -->\n",
+                self::MARKER,
+                $scan,
+                \count($attention),
+                $failed,
+            ),
             self::MARKER,
             $fingerprint,
         );
@@ -144,6 +202,8 @@ final readonly class MergeRequestRenderer
             $severity,
             \count($rows),
             \count($attention),
+            $failed,
+            $scan,
         );
     }
 

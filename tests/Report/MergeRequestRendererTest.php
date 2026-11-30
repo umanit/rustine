@@ -42,6 +42,50 @@ final class MergeRequestRendererTest extends TestCase
     }
 
     #[Test]
+    public function theScanLineIsWrittenAndReadBackBesideTheFingerprint(): void
+    {
+        $content = $this->renderer('en')->render($this->yarnPlan(SeverityGroup::CriticalHigh), null, null, 'abc123');
+
+        $this->assertStringContainsString("<!-- rustine:v1 scan=abc123 attention=", $content->description);
+        $marker = MergeRequestRenderer::scanMarkerOf($content->description);
+        $this->assertNotNull($marker);
+        $this->assertSame('abc123', $marker['scan']);
+        $this->assertSame($content->attentionItems, $marker['attention']);
+        $this->assertSame(0, $marker['failed']);
+        $this->assertSame($content->fingerprint, MergeRequestRenderer::fingerprintOf($content->description));
+        $this->assertNull(MergeRequestRenderer::scanMarkerOf('<!-- rustine:v1 scan=zzz attention=x failed=0 -->'));
+        $this->assertNull(
+            MergeRequestRenderer::scanMarkerOf(
+                $this->renderer('en')->render($this->yarnPlan(SeverityGroup::CriticalHigh))->description,
+            ),
+        );
+    }
+
+    #[Test]
+    public function aScanLineIsReplacedOrInsertedBeforeTheFingerprint(): void
+    {
+        $plain = $this->renderer('en')->render($this->yarnPlan(SeverityGroup::CriticalHigh))->description;
+
+        $inserted = MergeRequestRenderer::withScanMarker($plain, 'aaa', 3, 1);
+        $replaced = MergeRequestRenderer::withScanMarker($inserted, 'bbb', 4, 0);
+
+        $this->assertSame(
+            ['scan' => 'aaa', 'attention' => 3, 'failed' => 1],
+            MergeRequestRenderer::scanMarkerOf($inserted),
+        );
+        $this->assertSame(
+            ['scan' => 'bbb', 'attention' => 4, 'failed' => 0],
+            MergeRequestRenderer::scanMarkerOf($replaced),
+        );
+        $this->assertSame(1, substr_count($replaced, 'scan='));
+        $this->assertSame(
+            MergeRequestRenderer::fingerprintOf($plain),
+            MergeRequestRenderer::fingerprintOf($replaced),
+        );
+        $this->assertSame('not ours', MergeRequestRenderer::withScanMarker('not ours', 'aaa', 0, 0));
+    }
+
+    #[Test]
     public function itListsThePackagesNeedingAManualActionWithTheirCves(): void
     {
         $content = $this->renderer('en')->render($this->yarnPlan(SeverityGroup::CriticalHigh));

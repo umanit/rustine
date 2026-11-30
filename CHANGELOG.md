@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `run` no longer replays a group whose scan did not change since its open merge request: the plan and the settings
+  that matter are hashed into the description, and a matching merge request is left alone (no apply, no re-scan, no
+  GitLab write). Fixes that failed are retried, and `--force` (`RUSTINE_FORCE`, `force: true`) replays everything.
+- A merge request closed by hand from the same scan is recognized before anything is applied.
+
 ## [0.7.0] - 2026-11-27
 
 ### Added

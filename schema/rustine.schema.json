@@ -94,6 +94,10 @@
       "description": "Also scan the development dependencies: require-dev, devDependencies (--include-dev). Default: false.",
       "type": "boolean"
     },
+    "force": {
+      "description": "Replays every group even when its scan did not change since its merge request (--force). Default: false.",
+      "type": "boolean"
+    },
     "verify": {
       "description": "When Trivy confirms the fixes (--verify): final (default, once when every package is handled), each (after every attempt the lockfile accepts) or none (the lockfile alone decides).",
       "type": "string",
