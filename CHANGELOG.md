@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A global Flex that was installed and allowed was reported as missing when Composer printed notices next to the value
+  of `composer global config allow-plugins` (`Changed current directory to …`, `COMPOSER_AUTH` warnings): only the
+  JSON line of the output is read now.
+- The error about a missing Flex says what is wrong, in `vendor/` and globally (not installed, or installed but not
+  allowed), instead of mixing both cases.
+
 ## [0.8.0] - 2026-11-30
 
 ### Added

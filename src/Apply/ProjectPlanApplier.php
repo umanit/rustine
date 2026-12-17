@@ -158,36 +158,44 @@ final readonly class ProjectPlanApplier implements PlanApplier
         }
 
         $vendor = $manifest->vendorDir();
-        if (
-            $manifest->allowsPlugin('symfony/flex')
-            && $this->isInstalledInVendor((str_starts_with($vendor, '/') ? $vendor : $this->projectDir . '/' . $vendor))
-        ) {
+        $vendorDir = str_starts_with($vendor, '/') ? $vendor : $this->projectDir . '/' . $vendor;
+        $inVendor = $this->isInstalledInVendor($vendorDir);
+        $vendorAllowed = $manifest->allowsPlugin('symfony/flex');
+        if ($inVendor && $vendorAllowed) {
             return;
         }
 
         // Exits with 0 only when Flex is installed in the global Composer home, and the global configuration allows it.
         $env = ['COMPOSER_NO_INTERACTION' => '1'];
-        if (
-            $this->runner->run(
-                [...$composer, 'global', 'show', 'symfony/flex', '--no-ansi'],
-                $this->projectDir,
-                $env,
-            )->isSuccessful() && $this->globalConfigAllowsFlex($composer, $env)
-        ) {
+        $globalInstalled = $this->runner->run(
+            [...$composer, 'global', 'show', 'symfony/flex', '--no-ansi'],
+            $this->projectDir,
+            $env,
+        )->isSuccessful();
+        $globalAllowed = $globalInstalled && $this->globalConfigAllowsFlex($composer, $env);
+        if ($globalAllowed) {
             return;
         }
 
+        $vendorState = match (true) {
+            $inVendor => 'installed in %s/ but not allowed by `config.allow-plugins` of composer.json',
+            default => 'not installed in %s/ (absent from %s/composer/installed.json)',
+        };
+
         throw new ToolingException(
             sprintf(
-                'composer.json sets extra.symfony.require to "%s", which only Symfony Flex enforces, and Flex'
-                . ' is installed and allowed (`allow-plugins`) neither in %s/ nor globally: the update would move'
-                . ' Symfony components to another'
-                . ' minor version. Rustine installs no tool: have the environment provide it, preferably globally so'
-                . ' that the plugins of the project are not loaded (`composer global config allow-plugins.symfony/flex'
-                . ' true && composer global require symfony/flex --no-scripts`), or run `composer install --no-scripts`'
-                . ' first.',
+                'composer.json sets extra.symfony.require to "%s", which only Symfony Flex enforces, and no usable'
+                . ' Flex was found: %s; %s. Without it the update would move Symfony components to another minor'
+                . ' version. Rustine installs no tool: have the environment provide it, preferably globally so that'
+                . ' the plugins of the project are not loaded (`composer global config allow-plugins.symfony/flex'
+                . ' true && composer global require symfony/flex --no-scripts`), or run `composer install'
+                . ' --no-scripts` first (Flex must also be allowed by `allow-plugins`).',
                 $require,
-                $vendor,
+                sprintf($vendorState, $vendor, $vendor),
+                match (true) {
+                    $globalInstalled => 'installed globally but not allowed by the global `allow-plugins`',
+                    default => 'not installed globally',
+                },
             ),
         );
     }
@@ -222,16 +230,23 @@ final readonly class ProjectPlanApplier implements PlanApplier
             return false;
         }
 
-        $value = trim($result->output);
-        $allowed = json_decode($value, true);
-        if (\is_array($allowed)) {
-            return array_any(
-                $allowed,
-                static fn($enabled, $pattern) => true === $enabled && fnmatch((string) $pattern, 'symfony/flex'),
-            );
+        // The output holds stdout then stderr: Composer prints notices there ("Changed current directory to …",
+        // warnings about COMPOSER_AUTH…), so the value is the line that is JSON, not the whole output.
+        foreach (preg_split('/\R/', $result->output) ?: [] as $line) {
+            $allowed = json_decode(trim($line), true);
+            if (\is_array($allowed)) {
+                return array_any(
+                    $allowed,
+                    static fn($enabled, $pattern) => true === $enabled && fnmatch((string) $pattern, 'symfony/flex'),
+                );
+            }
+
+            if (\is_bool($allowed)) {
+                return $allowed;
+            }
         }
 
-        return true === $allowed;
+        return false;
     }
 
     /**

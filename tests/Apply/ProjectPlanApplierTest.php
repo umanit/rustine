@@ -190,6 +190,59 @@ final class ProjectPlanApplierTest extends TestCase
     }
 
     #[Test]
+    public function composerNoticesAroundTheGlobalAllowPluginsValueAreIgnored(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{"extra":{"symfony":{"require":"6.4.*"}}}');
+
+        $runner = $this->composerRunner(
+            globalFlex: true,
+            globalAllowPlugins: "{\"symfony/flex\":true}\nChanged current directory to /root/.composer\n"
+            . 'Ignoring the "gitlab-protocol" config set in COMPOSER_AUTH.',
+        );
+
+        $this->assertSame(
+            '2.8.1',
+            new ProjectPlanApplier($runner, $this->dir)->tools(Ecosystem::Composer)->version('composer'),
+        );
+    }
+
+    #[Test]
+    public function theErrorTellsWhatIsMissingGlobally(): void
+    {
+        file_put_contents(
+            $this->dir . '/composer.json',
+            '{"extra":{"symfony":{"require":"6.4.*"}},"config":{"allow-plugins":{"symfony/flex":true}}}',
+        );
+
+        try {
+            new ProjectPlanApplier($this->composerRunner(globalFlex: false), $this->dir)->tools(Ecosystem::Composer);
+            self::fail('Flex is nowhere: Rustine must stop.');
+        } catch (ToolingException $toolingException) {
+            $this->assertStringContainsString('not installed in vendor/', $toolingException->getMessage());
+            $this->assertStringContainsString('not installed globally', $toolingException->getMessage());
+        }
+    }
+
+    #[Test]
+    public function theErrorTellsWhenAGlobalFlexIsNotAllowed(): void
+    {
+        file_put_contents($this->dir . '/composer.json', '{"extra":{"symfony":{"require":"6.4.*"}}}');
+
+        try {
+            new ProjectPlanApplier(
+                $this->composerRunner(globalFlex: true, globalAllowPlugins: '{}'),
+                $this->dir,
+            )->tools(Ecosystem::Composer);
+            self::fail('A global Flex that is not allowed would not run: Rustine must stop.');
+        } catch (ToolingException $toolingException) {
+            $this->assertStringContainsString(
+                'installed globally but not allowed',
+                $toolingException->getMessage(),
+            );
+        }
+    }
+
+    #[Test]
     public function aGlobalAllowPluginsPatternCoversFlex(): void
     {
         file_put_contents($this->dir . '/composer.json', '{"extra":{"symfony":{"require":"6.4.*"}}}');
