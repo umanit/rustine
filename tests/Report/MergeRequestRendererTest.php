@@ -535,6 +535,27 @@ final class MergeRequestRendererTest extends TestCase
         $this->assertSame($this->renderer('en')->render($plan)->fingerprint, $plain->fingerprint);
     }
 
+    #[Test]
+    public function theTableOfFixesIsOpenUpToFiveRowsAndCollapsedBeyond(): void
+    {
+        $render = fn(int $rows): string => $this->renderer('en')->render(
+            Fixtures::plan(...array_map(
+                static fn(int $i): PackageFix => Fixtures::fix('pkg-' . $i, '1.0.0', '1.0.1'),
+                range(1, $rows),
+            )),
+        )->description;
+
+        $this->assertStringContainsString(
+            "## 🔧 Fixes\n\n<details open><summary>Show the packages</summary>\n\n| Package |",
+            $render(5),
+        );
+        $this->assertStringContainsString("|\n\n</details>\n\n## 🛠️ Tooling", $render(5));
+        $this->assertStringContainsString(
+            "## 🔧 Fixes\n\n<details><summary>Show the packages</summary>\n\n| Package |",
+            $render(6),
+        );
+    }
+
     private function renderer(string $locale): MergeRequestRenderer
     {
         return new MergeRequestRenderer(new TranslatorFactory()->create($locale), '1.2.3');

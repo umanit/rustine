@@ -40,6 +40,9 @@ final readonly class MergeRequestRenderer
         'tooling'      => '🛠️',
     ];
 
+    /** The table of fixes is open up to this number of rows, and collapsed beyond. */
+    private const int MAX_OPEN_ROWS = 5;
+
     /** Rows of the lockfile table: a refresh may move hundreds of packages, GitLab limits a description to 1 MB. */
     private const int MAX_LOCK_ROWS = 200;
 
@@ -143,9 +146,10 @@ final readonly class MergeRequestRenderer
         }
         $sections[] = $this->summary($rows, !$result instanceof ApplyResult);
         if ([] !== $rows) {
-            $sections[] = $this->heading('fixed') . "\n\n" . $this->table(
-                $rows,
-                $result instanceof ApplyResult ? $result->lockChanges : [],
+            $sections[] = $this->heading('fixed') . "\n\n" . $this->fold(
+                $this->t('table.show'),
+                $this->table($rows, $result instanceof ApplyResult ? $result->lockChanges : []),
+                \count($rows) <= self::MAX_OPEN_ROWS,
             );
         }
         if ($result instanceof ApplyResult && [] !== $result->lockChanges) {
@@ -576,14 +580,13 @@ final readonly class MergeRequestRenderer
         );
 
         return sprintf(
-            "%s\n\n%s<details><summary>%s</summary>\n\n%s\n\n</details>",
+            "%s\n\n%s%s",
             $this->t(
                 'lock.summary',
                 ['file' => '`' . $plan->ecosystem->lockFile() . '`', 'changed' => \count($changes), 'fixed' => $fixed],
             ),
             [] === $jumps ? '' : $this->t('lock.jumps') . "\n\n" . implode("\n", $jumps) . "\n\n",
-            $this->t('lock.show'),
-            implode("\n", $lines),
+            $this->fold($this->t('lock.show'), implode("\n", $lines)),
         );
     }
 
@@ -695,6 +698,20 @@ final readonly class MergeRequestRenderer
         sort($lines);
 
         return substr(hash('sha256', implode("\n", $lines)), 0, 16);
+    }
+
+    /**
+     * A block that can be collapsed, closed unless told otherwise.
+     * The blank lines are needed for its Markdown to be rendered.
+     */
+    private function fold(string $summary, string $markdown, bool $open = false): string
+    {
+        return sprintf(
+            "<details%s><summary>%s</summary>\n\n%s\n\n</details>",
+            $open ? ' open' : '',
+            $summary,
+            $markdown,
+        );
     }
 
     private function heading(string $section): string

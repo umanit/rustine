@@ -27,6 +27,7 @@ table:
   dependency: "Dependency"
   strategy: "Strategy"
   minimum: "fixed from {version}"
+  show: "Show the packages"
 
 dependency:
   direct: "direct"

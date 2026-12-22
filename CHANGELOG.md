@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The table of fixes in the description of the merge request can be collapsed: open up to 5 rows, closed beyond.
+
 ## [0.8.1] - 2026-12-17
 
 ### Fixed
