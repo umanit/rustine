@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-22
+
 ### Changed
 
 - The table of fixes in the description of the merge request can be collapsed: open up to 5 rows, closed beyond.
@@ -271,7 +273,8 @@ First release.
 - Merge request titles, descriptions, notes and commit messages in English and French (`--locale` or `RUSTINE_LOCALE`).
 - A single executable PHAR, built and published with its SHA-256 by the GitHub release workflow.
 
-[Unreleased]: https://github.com/umanit/rustine/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/umanit/rustine/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/umanit/rustine/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/umanit/rustine/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/umanit/rustine/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/umanit/rustine/compare/v0.6.1...v0.7.0
